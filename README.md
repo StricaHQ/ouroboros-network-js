@@ -17,7 +17,7 @@ Cardano node-to-client networking for Node.js, written in TypeScript. Point it a
 - All mini protocols run over one connection, streaming in both directions
 - Blocks and transactions come back as the raw CBOR bytes the node sent, so you can hash or decode them yourself
 
-Supported protocol ID: `32784` (node-to-client version 16)
+Node-to-client versions are given as their handshake IDs, the version number with bit 15 set: `32791` is version 23, which cardano-node has spoken since 10.7.0 and the only one 11.2 accepts. Pass one ID or a list of them, and the node accepts the highest one it knows.
 
 Mini protocols implemented so far:
 
@@ -50,7 +50,7 @@ Following the chain from origin:
 import { OuroborosClient } from "@stricahq/ouroboros-network-js";
 
 const client = new OuroborosClient({
-  protocolId: 32784,
+  protocolId: 32791, // node-to-client version 23
   protocolMagic: 764824073, // mainnet
 });
 const chainSync = client.NodeToClientChainSync;
@@ -90,11 +90,13 @@ After `findIntersect` the node answers with `intersectFound`, and the first `req
 new OuroborosClient({ protocolId, protocolMagic, sduTimeout });
 ```
 
-| Option          | Description                                                                                                                      |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `protocolId`    | The node-to-client version to propose in the handshake. Use `32784`.                                                             |
-| `protocolMagic` | Network magic. `764824073` for mainnet, `1` for preprod, `2` for preview.                                                        |
-| `sduTimeout`    | How long a mux segment gets to arrive whole once it has started, in milliseconds. `30000` by default, see [Timeouts](#timeouts). |
+| Option          | Description                                                                                                                                                                                                                                                     |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `protocolId`    | The node-to-client version to propose in the handshake, as its handshake ID (`32791` for version 23), or a list such as `[32791, 32792]`. The list goes out ascending, each version with the same network magic, and the node accepts the highest one it knows. |
+| `protocolMagic` | Network magic. `764824073` for mainnet, `1` for preprod, `2` for preview.                                                                                                                                                                                       |
+| `sduTimeout`    | How long a mux segment gets to arrive whole once it has started, in milliseconds. `30000` by default, see [Timeouts](#timeouts).                                                                                                                                |
+
+`client.acceptedVersion` is the handshake ID of the version the node accepted, set by the time `connect` is emitted and `undefined` before. Use it to log the version or to gate behaviour that depends on it.
 
 `connect(path)` opens the node's unix socket. `connect(port)` and `connect(port, host)` go over TCP. `disconnect()` closes the connection.
 
@@ -109,7 +111,7 @@ A client connects once. Calling `connect()` a second time throws, even after the
 Every error closes the connection, so `error` is always followed by `disconnect`. The error tells you what happened:
 
 - a plain socket error, say the socket path doesn't exist or the node went away
-- `HandshakeRefusedError` when the node didn't accept the proposed version. `reason` says why, and on a `VersionMismatch` `versions` lists what the node does support
+- `HandshakeRefusedError` when the node didn't accept any proposed version. `reason` says why, and on a `VersionMismatch` `versions` lists what the node does support
 - `ProtocolViolationError` when the node's handshake reply came out of turn, or a plain `Error` when it didn't decode
 - `SduReadTimeoutError` when a mux segment stalled halfway, see [Timeouts](#timeouts)
 - a plain `Error` when the node sent a segment for a mini protocol the client doesn't run
@@ -175,7 +177,7 @@ try {
 | Method              | Sends                                                                                                                                                                                              |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `acquireSnapshot()` | A request for a snapshot of the mempool, answered with `{ acquired: slot }`. Call it again while you hold a snapshot to ask for the next one, which the node answers once the mempool has changed. |
-| `requestNextTx()`   | A request for the next transaction in the snapshot. Answered with `{ nextTx: Buffer }` holding the transaction's CBOR, or `{ nextTx: null }` once there are no more.                               |
+| `requestNextTx()`   | A request for the next transaction in the snapshot. Answered with `{ nextTx: Buffer, era }`, the transaction's CBOR and its era index, or `{ nextTx: null }` once there are no more.               |
 | `release()`         | Lets go of the snapshot. Has to happen before `done()` while you hold one.                                                                                                                         |
 | `done()`            | The end of the protocol.                                                                                                                                                                           |
 
@@ -191,10 +193,10 @@ try {
 
 `client.LocalTransactionSubmission`
 
-| Method                           | Sends                                                                                                                                                                                                                              |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `submitTransaction(era, txCbor)` | The transaction's CBOR bytes tagged with its era index (`6` for Conway). Answered with `{ success: true }` or `{ rejectionMessage }`, the node's reason decoded from CBOR. Its shape depends on the era, so it is typed `unknown`. |
-| `done()`                         | The end of the protocol.                                                                                                                                                                                                           |
+| Method                           | Sends                                                                                                                                                                                                                                                |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `submitTransaction(era, txCbor)` | The transaction's CBOR bytes tagged with its era index (`6` for Conway, `7` for Dijkstra). Answered with `{ success: true }` or `{ rejectionMessage }`, the node's reason decoded from CBOR. Its shape depends on the era, so it is typed `unknown`. |
+| `done()`                         | The end of the protocol.                                                                                                                                                                                                                             |
 
 | State    | Turn   | Next                                                    |
 | -------- | ------ | ------------------------------------------------------- |
@@ -202,13 +204,30 @@ try {
 | `StBusy` | node   | `{ success }` or `{ rejectionMessage }` to `StIdle`     |
 | `StDone` | nobody | –                                                       |
 
+### Eras
+
+Blocks and transactions come wrapped with their era. A block from chain sync is `[tag, block]`, and a transaction from the tx monitor, or one you submit, carries an era index. The two are numbered differently, so the library exports both:
+
+| Era      | Block tag (`BLOCK_ERA_*`) | Tx era index (`TX_ERA_*`) |
+| -------- | ------------------------- | ------------------------- |
+| Byron    | `0` boundary, `1` regular | `0`                       |
+| Shelley  | `2`                       | `1`                       |
+| Allegra  | `3`                       | `2`                       |
+| Mary     | `4`                       | `3`                       |
+| Alonzo   | `5`                       | `4`                       |
+| Babbage  | `6`                       | `5`                       |
+| Conway   | `7`                       | `6`                       |
+| Dijkstra | `8`                       | `7`                       |
+
+The names are `BLOCK_ERA_<ERA>` and `TX_ERA_<ERA>`, with `BLOCK_ERA_BYRON_EBB` for Byron's boundary blocks. A block tag is the first element of a block from chain sync; a tx era index is the `era` of a tx monitor reply and `submitTransaction`'s `era`.
+
 ## Timeouts
 
 There's no limit on how long the client waits for the next message. An idle connection is normal. Chain sync at the tip can sit there for minutes without a byte. What is limited is a message that has already started arriving. Once the first bytes of a mux segment are in, the rest has to follow within `sduTimeout` milliseconds, `30000` by default. If it doesn't, the client emits an `error` with an `SduReadTimeoutError`, closes the socket and emits `disconnect`.
 
 ```ts
 const client = new OuroborosClient({
-  protocolId: 32784,
+  protocolId: 32791,
   protocolMagic: 764824073,
   sduTimeout: 10_000, // 0 turns the limit off
 });

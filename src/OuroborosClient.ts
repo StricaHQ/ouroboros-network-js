@@ -7,6 +7,7 @@ import Handshake, { HandshakeRefusedError } from "./protocols/Handshake";
 import NodeToClientChainSync from "./protocols/NodeToClientChainSync";
 import LocalTxMonitor from "./protocols/LocalTxMonitor";
 import LocalTransactionSubmission from "./protocols/LocalTransactionSubmission";
+import { proposedVersions } from "./protocol";
 import type { Options } from "./types";
 
 type OuroborosClientEvents = {
@@ -22,12 +23,14 @@ export class OuroborosClient extends EventEmitter<OuroborosClientEvents> {
   private socket: Socket;
   private status: Status = "idle";
   private handshake: Handshake;
+  private accepted: number | undefined;
   NodeToClientChainSync;
   LocalTxMonitor;
   LocalTransactionSubmission;
 
   constructor(options: Options) {
     super();
+    proposedVersions(options.protocolId); // throws on an empty list, before any connection
     this.options = options;
     this.socket = new Socket({});
 
@@ -83,6 +86,7 @@ export class OuroborosClient extends EventEmitter<OuroborosClientEvents> {
     this.handshake.on("data", (reply) => {
       if (this.status !== "connecting") return; // disconnected while waiting for the answer
       if ("accepted" in reply) {
+        this.accepted = reply.accepted.version;
         this.status = "connected";
         this.emit("connect");
       } else if ("refused" in reply) {
@@ -101,6 +105,14 @@ export class OuroborosClient extends EventEmitter<OuroborosClientEvents> {
     this.NodeToClientChainSync = new NodeToClientChainSync(link(ready), inbound(5));
     this.LocalTransactionSubmission = new LocalTransactionSubmission(link(ready), inbound(6));
     this.LocalTxMonitor = new LocalTxMonitor(link(ready), inbound(9));
+  }
+
+  /**
+   * The version the node accepted in the handshake, as its handshake id (`32791`
+   * for version 23). `undefined` until `connect` is emitted.
+   */
+  get acceptedVersion(): number | undefined {
+    return this.accepted;
   }
 
   connect(unixSocket: string): void;

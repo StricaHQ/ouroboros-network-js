@@ -14,10 +14,23 @@ export const createProtocolPacket = function (payload: Uint8Array, PROTOCOL_ID: 
 };
 
 /**
- * `MsgProposeVersions` offering one node to client version:
- * `[0, {version: [networkMagic, query]}]`, never querying.
+ * The versions a proposal offers, ascending: the node's decoder fails a
+ * proposal whose versions are not strictly ascending. The proposal's `Map`
+ * keeps a repeated version once.
  */
-export const versionProposal = (version: number, networkMagic: number) => [
+export const proposedVersions = (version: number | readonly number[]): number[] => {
+  const versions = typeof version === "number" ? [version] : [...version];
+  if (versions.length === 0) {
+    throw new Error("protocolId: an empty list proposes no version");
+  }
+  return versions.sort((a, b) => a - b);
+};
+
+/**
+ * `MsgProposeVersions` offering one node to client version or several:
+ * `[0, {version: [networkMagic, query], ...}]`, never querying.
+ */
+export const versionProposal = (version: number | readonly number[], networkMagic: number) => [
   0,
-  new Map([[version, [networkMagic, false]]]),
+  new Map(proposedVersions(version).map((v) => [v, [networkMagic, false]])),
 ];

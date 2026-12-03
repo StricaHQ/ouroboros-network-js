@@ -11,8 +11,16 @@ export const localTxMonitorResponse = (payload: CborNode): LocalTxMonitorRespons
     case 6: {
       // [6] once the snapshot is exhausted, otherwise [6, [era, #6.24(tx)]]
       const tx = payload.at(1);
+      if (tx === undefined) {
+        return { nextTx: null };
+      }
+      const era = tx.at(0)?.toJS();
+      if (typeof era !== "number") {
+        throw new Error("Invalid transaction era");
+      }
       return {
-        nextTx: tx === undefined ? null : unwrapCborInCbor(tx.at(1)),
+        nextTx: unwrapCborInCbor(tx.at(1)),
+        era,
       };
     }
     default:
