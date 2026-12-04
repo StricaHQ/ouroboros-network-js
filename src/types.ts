@@ -1,5 +1,10 @@
 export type Options = {
-  protocolId: number;
+  /**
+   * The node to client version to propose, as its handshake id (version 23 is
+   * `32791`), or a list of them. The node accepts the highest one it knows,
+   * read it back from `acceptedVersion`.
+   */
+  protocolId: number | readonly number[];
   protocolMagic: number;
   /**
    * Milliseconds the rest of a mux segment may take to arrive once its first
@@ -53,12 +58,17 @@ export type NodeToClientChainSyncResponse = {
   await?: true;
 };
 
-/** A local tx monitor reply. Exactly one of the fields is set. */
+/** A local tx monitor reply. Exactly one of `acquired` and `nextTx` is set. */
 export type LocalTxMonitorResponse = {
   /** the slot of the mempool snapshot just acquired */
   acquired?: number;
   /** the next transaction's CBOR, or `null` once the snapshot is exhausted */
   nextTx?: Buffer | null;
+  /**
+   * The era index of `nextTx` (`TX_ERA_CONWAY` 6, `TX_ERA_DIJKSTRA` 7), set
+   * whenever `nextTx` holds a transaction.
+   */
+  era?: number;
 };
 
 /** A local tx submission reply. Exactly one of the fields is set. */

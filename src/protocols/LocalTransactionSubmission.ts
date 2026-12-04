@@ -43,7 +43,10 @@ export class LocalTransactionSubmission extends MiniProtocol<
     );
   }
 
-  /** `[0, [era, #6.24(tx)]]`: the transaction's CBOR, wrapped and tagged with its era. */
+  /**
+   * `[0, [era, #6.24(tx)]]`: the transaction's CBOR, wrapped and tagged with its
+   * era index, `TX_ERA_CONWAY` (6) or `TX_ERA_DIJKSTRA` (7).
+   */
   submitTransaction = (era: number, transactionCbor: Uint8Array) => {
     this.send("MsgSubmitTx", [0, [era, new CborTag(transactionCbor, 24)]]);
   };

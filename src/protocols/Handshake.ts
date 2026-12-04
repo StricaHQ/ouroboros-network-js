@@ -71,8 +71,11 @@ export class Handshake extends MiniProtocol<HandshakeState, HandshakeMessage, Ha
     super(handshakeProtocol, HANDSHAKE, transport, incoming, handshakeResponse);
   }
 
-  /** Proposes one node to client version with the network magic, not querying. */
-  proposeVersions = (version: number, networkMagic: number) => {
+  /**
+   * Proposes one node to client version, or each of a list, with the network
+   * magic, not querying. The node accepts the highest version both sides know.
+   */
+  proposeVersions = (version: number | readonly number[], networkMagic: number) => {
     this.send("MsgProposeVersions", versionProposal(version, networkMagic));
   };
 }
